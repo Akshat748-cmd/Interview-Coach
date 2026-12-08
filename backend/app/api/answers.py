@@ -12,12 +12,12 @@ from fastapi import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings
-from app.db import get_db
-from app.deps import current_user
-from app.models import Answer, InterviewSession, Question, User
+from app.ai.client import AIClient, get_ai
+from app.api.deps import current_user
+from app.core.config import Settings, get_settings
+from app.db.base import get_db
+from app.db.models import Answer, InterviewSession, Question, User
 from app.schemas import AnswerOut, AnswerReview
-from app.services.ai_client import AIClient, get_ai
 from app.workers.tasks import process_answer
 
 router = APIRouter(prefix="/answers", tags=["answers"])

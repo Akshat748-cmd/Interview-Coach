@@ -27,7 +27,7 @@ def sessionmaker() -> async_sessionmaker[AsyncSession]:
 
 async def init_models() -> None:
     # MVP: create tables directly. Switch to Alembic migrations before Postgres goes live.
-    from app import models  # noqa: F401  (register tables)
+    from app.db import models  # noqa: F401  (register tables)
 
     assert _engine is not None
     async with _engine.begin() as conn:
@@ -38,6 +38,11 @@ async def drop_models() -> None:
     assert _engine is not None
     async with _engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+
+
+async def dispose() -> None:
+    if _engine is not None:
+        await _engine.dispose()
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

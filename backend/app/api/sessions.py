@@ -3,12 +3,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import Settings, get_settings
-from app.db import get_db
-from app.deps import current_user
-from app.models import InterviewSession, Job, Question, User
+from app.ai.client import AIClient, get_ai
+from app.api.deps import current_user
+from app.core.config import Settings, get_settings
+from app.db.base import get_db
+from app.db.models import InterviewSession, Job, Question, User
 from app.schemas import AnswerOut, ParsedJD, QuestionOut, ReportOut, SessionCreate, SessionOut
-from app.services.ai_client import AIClient, get_ai
 from app.services.jd_parser import JDParseError, JDTooShortError, parse_jd
 from app.services.question_gen import QuestionGenerationError, generate_questions
 from app.services.report import build_report
@@ -67,6 +67,7 @@ async def create_session(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
 
     job = Job(
+        created_by=user.id,
         title=body.title or parsed.role,
         company=body.company,
         jd_text=body.jd_text.strip(),
@@ -113,7 +114,7 @@ async def get_questions(
 async def list_answers(
     session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
 ) -> list[AnswerOut]:
-    from app.routers.answers import answer_out
+    from app.api.answers import answer_out
 
     sess = await _get_owned(s, session_id, user)
     return [answer_out(a) for q in sess.questions for a in q.answers]

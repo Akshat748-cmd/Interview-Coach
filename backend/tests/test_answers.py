@@ -63,7 +63,7 @@ async def test_t7_rejects_empty_answer(client, java_jd):
         files={"audio": ("a.webm", b"\x1aE", "audio/webm")},
     )
     assert res.status_code == 400
-    assert "record" in res.json()["detail"].lower()
+    assert "record" in res.json()["error"]["message"].lower()
 
 
 async def test_answer_for_unknown_question_is_404(client):

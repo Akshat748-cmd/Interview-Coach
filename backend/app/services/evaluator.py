@@ -1,7 +1,7 @@
 from pydantic import ValidationError
 
+from app.ai.client import AIClient
 from app.schemas import AnswerReview, Rubric
-from app.services.ai_client import AIClient
 
 
 class EvaluationError(RuntimeError):

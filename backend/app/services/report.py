@@ -1,6 +1,6 @@
 from collections import defaultdict
 
-from app.models import Answer, InterviewSession
+from app.db.models import Answer, InterviewSession
 from app.schemas import AreaScore, ReportOut
 
 STRONG_AT, WEAK_BELOW = 7, 5

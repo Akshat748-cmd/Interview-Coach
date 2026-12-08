@@ -7,10 +7,10 @@ the function signature stays the same.
 import asyncio
 import logging
 
-from app import db
-from app.models import Answer
+from app.ai.client import AIClient
+from app.db import base as db
+from app.db.models import Answer
 from app.schemas import Rubric
-from app.services.ai_client import AIClient
 from app.services.evaluator import evaluate_answer
 from app.services.stt import get_transcript
 

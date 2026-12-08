@@ -2,8 +2,8 @@ import re
 
 from pydantic import ValidationError
 
+from app.ai.client import AIClient
 from app.schemas import GeneratedQuestion, ParsedJD, QuestionType
-from app.services.ai_client import AIClient
 
 # Share of each question type in an interview (doc: 40/30/20/10).
 QUESTION_MIX: dict[QuestionType, float] = {

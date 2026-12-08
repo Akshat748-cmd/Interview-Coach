@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Protocol
 
-from app.config import get_settings
+from app.core.config import get_settings
 from app.schemas import (
     GeneratedQuestion,
     ParsedJD,

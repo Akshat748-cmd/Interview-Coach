@@ -2,8 +2,8 @@
 
 import pytest
 
+from app.ai.client import MockAI
 from app.schemas import Rubric, RubricPoint
-from app.services.ai_client import MockAI
 from app.services.evaluator import EvaluationError, evaluate_answer, validate_review
 
 RUBRIC = Rubric(

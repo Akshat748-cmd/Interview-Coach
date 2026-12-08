@@ -1,4 +1,4 @@
-from app.services.ai_client import AIClient
+from app.ai.client import AIClient
 
 
 async def get_transcript(*, audio_path: str | None, client_transcript: str | None, ai: AIClient) -> str:

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.services.ai_client import MockAI
+from app.ai.client import MockAI
 from app.services.jd_parser import JDTooShortError, parse_jd
 
 
@@ -28,4 +28,4 @@ async def test_t2_empty_jd_is_rejected():
 async def test_t2_short_jd_returns_400_from_api(client):
     res = await client.post("/sessions", json={"jd_text": "Need a Python dev"})
     assert res.status_code == 400
-    assert "JD too short" in res.json()["detail"]
+    assert "JD too short" in res.json()["error"]["message"]
