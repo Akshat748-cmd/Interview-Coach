@@ -1,0 +1,140 @@
+.dashboard {
+  display: grid;
+  gap: 22px;
+}
+
+.dash-head h1 {
+  font-size: var(--text-40);
+  line-height: 1.1;
+}
+
+.dash-head p {
+  margin-top: 6px;
+  color: var(--ink-soft);
+}
+
+.dash-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+  gap: 18px;
+}
+
+.dash-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.dash-cta__copy h2 {
+  font-size: var(--text-28);
+}
+
+.dash-cta__copy p {
+  margin-top: 8px;
+  color: var(--ink-soft);
+  font-size: var(--text-15);
+  max-width: 42ch;
+}
+
+.dash-cta__actions {
+  margin-top: 18px;
+}
+
+.dash-trend {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.dash-trend__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dash-trend__head h2 {
+  font-size: var(--text-20);
+}
+
+.dash-trend__latest {
+  font-family: var(--font-display);
+  font-size: var(--text-28);
+  font-weight: 700;
+  color: var(--sky);
+}
+
+.sparkline {
+  width: 100%;
+  height: 76px;
+  display: block;
+}
+
+.dash-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.dash-section-head h2 {
+  font-size: var(--text-28);
+}
+
+.session-list {
+  display: grid;
+  gap: 12px;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.session-row__title {
+  font-family: var(--font-display);
+  font-size: var(--text-20);
+  font-weight: 600;
+}
+
+.session-row__meta {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: var(--text-13);
+  color: var(--ink-soft);
+}
+
+.session-row__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dash-empty {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 900px) {
+  .dash-top-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .dash-cta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

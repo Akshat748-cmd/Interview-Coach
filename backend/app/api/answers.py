@@ -13,8 +13,9 @@ from fastapi import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import AIClient, get_ai
-from app.api.deps import current_user
+from app.api.deps import require_terms_consent
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import limit_answer_submit
 from app.db.base import get_db
 from app.db.models import Answer, InterviewSession, Question, User
 from app.schemas import AnswerOut, AnswerReview
@@ -46,7 +47,12 @@ def answer_out(a: Answer) -> AnswerOut:
     )
 
 
-@router.post("", response_model=AnswerOut, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "",
+    response_model=AnswerOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(limit_answer_submit)],
+)
 async def submit_answer(
     background: BackgroundTasks,
     question_id: str = Form(...),
@@ -54,7 +60,7 @@ async def submit_answer(
     duration_sec: float | None = Form(default=None, ge=0),
     audio: UploadFile | None = File(default=None),
     s: AsyncSession = Depends(get_db),
-    user: User = Depends(current_user),
+    user: User = Depends(require_terms_consent),
     ai: AIClient = Depends(get_ai),
     settings: Settings = Depends(get_settings),
 ) -> AnswerOut:
@@ -111,7 +117,7 @@ async def submit_answer(
 
 @router.get("/{answer_id}", response_model=AnswerOut)
 async def get_answer(
-    answer_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+    answer_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(require_terms_consent)
 ) -> AnswerOut:
     answer = await s.get(Answer, answer_id)
     if answer is None or answer.user_id != user.id:

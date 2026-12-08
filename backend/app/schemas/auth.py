@@ -11,6 +11,12 @@ def _password_policy(v: str) -> str:
     return v
 
 
+def _terms_required(v: bool) -> bool:
+    if not v:
+        raise ValueError("Terms and privacy policy must be accepted")
+    return v
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(max_length=128)
@@ -18,15 +24,10 @@ class RegisterIn(BaseModel):
     accept_terms: bool
     consent_recording: bool = False
     consent_marketing: bool = False
+    captcha_token: str | None = Field(default=None, max_length=4096)
 
     _pw = field_validator("password")(_password_policy)
-
-    @field_validator("accept_terms")
-    @classmethod
-    def _terms(cls, v: bool) -> bool:
-        if not v:
-            raise ValueError("Terms and privacy policy must be accepted")
-        return v
+    _terms = field_validator("accept_terms")(_terms_required)
 
 
 class LoginIn(BaseModel):
@@ -42,11 +43,22 @@ class EmailIn(BaseModel):
     email: EmailStr
 
 
+class ForgotPasswordIn(EmailIn):
+    captcha_token: str | None = Field(default=None, max_length=4096)
+
+
 class ResetPasswordIn(BaseModel):
     token: str = Field(max_length=2000)
     password: str = Field(max_length=128)
 
     _pw = field_validator("password")(_password_policy)
+
+
+class ConsentsIn(BaseModel):
+    accept_terms: bool
+    consent_recording: bool = False
+
+    _terms = field_validator("accept_terms")(_terms_required)
 
 
 class ProfileOut(BaseModel):
@@ -67,6 +79,7 @@ class UserOut(BaseModel):
     role: str
     status: str
     email_verified: bool
+    terms_accepted: bool = True
     profile: ProfileOut
     created_at: datetime
 

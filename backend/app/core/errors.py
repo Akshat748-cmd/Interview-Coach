@@ -16,12 +16,20 @@ _DEFAULT_CODES = {
     423: "locked",
     429: "rate_limited",
     502: "upstream_error",
+    503: "service_unavailable",
 }
 
 
 class AppError(HTTPException):
-    def __init__(self, status_code: int, code: str, message: str, details: object = None):
-        super().__init__(status_code=status_code, detail=message)
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        details: object = None,
+        headers: dict[str, str] | None = None,
+    ):
+        super().__init__(status_code=status_code, detail=message, headers=headers)
         self.code = code
         self.details = details
 

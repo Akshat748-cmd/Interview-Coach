@@ -1,0 +1,89 @@
+.morning-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--paper);
+}
+
+.morning-bg__grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 30%, #000 35%, transparent 100%);
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 30%, #000 35%, transparent 100%);
+}
+
+.morning-bg__blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(95px);
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.morning-bg__blob--sky {
+  width: min(62vw, 760px);
+  height: min(62vw, 760px);
+  top: -18%;
+  left: -10%;
+  background: radial-gradient(circle, rgba(165, 180, 252, 0.34) 0%, rgba(165, 180, 252, 0) 72%);
+  animation: morning-drift-a 60s ease-in-out infinite alternate;
+}
+
+.morning-bg__blob--peach {
+  width: min(54vw, 660px);
+  height: min(54vw, 660px);
+  top: 12%;
+  right: -12%;
+  background: radial-gradient(circle, rgba(255, 179, 138, 0.3) 0%, rgba(255, 179, 138, 0) 72%);
+  animation: morning-drift-b 60s ease-in-out infinite alternate;
+}
+
+.morning-bg__blob--lilac {
+  width: min(56vw, 680px);
+  height: min(56vw, 680px);
+  bottom: -22%;
+  left: 24%;
+  background: radial-gradient(circle, rgba(196, 181, 253, 0.32) 0%, rgba(196, 181, 253, 0) 72%);
+  animation: morning-drift-c 60s ease-in-out infinite alternate;
+}
+
+.morning-bg--paused .morning-bg__blob {
+  animation-play-state: paused;
+}
+
+@keyframes morning-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(8vw, 7vh, 0) scale(1.07);
+  }
+}
+
+@keyframes morning-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-9vw, 8vh, 0) scale(1.06);
+  }
+}
+
+@keyframes morning-drift-c {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(7vw, -7vh, 0) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .morning-bg__blob {
+    animation: none;
+  }
+}

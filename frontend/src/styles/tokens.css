@@ -1,0 +1,56 @@
+:root {
+  /* Morning glass palette */
+  --paper: #F6F8FC;
+  --ink: #0F172A;
+  --ink-soft: #475569;
+  --ink-faint: #94A3B8;
+
+  --sky: #3B82F6;
+  --sky-mist: #A5B4FC;
+  --peach: #FFB38A;
+  --lilac: #C4B5FD;
+
+  /* Verdict colours (only for feedback) */
+  --correct: #16A34A;
+  --correct-bg: #DCFCE7;
+  --partial: #B45309;
+  --partial-bg: #FEF3C7;
+  --incorrect: #DC2626;
+  --incorrect-bg: #FEE2E2;
+
+  /* Hairlines & light glass recipe */
+  --hairline: rgba(15, 23, 42, 0.08);
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-hover: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(255, 255, 255, 0.84);
+  --glass-border: rgba(255, 255, 255, 0.9);
+  --glass-outer: rgba(15, 23, 42, 0.06);
+  --glass-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 12px 40px -12px rgba(59, 130, 246, 0.18);
+
+  /* Radii hierarchy */
+  --radius-panel: 32px;
+  --radius-card: 20px;
+  --radius-input: 14px;
+  --radius-pill: 999px;
+
+  /* Typography */
+  --font-display: "Bricolage Grotesque Variable", "Bricolage Grotesque", system-ui, -apple-system, sans-serif;
+  --font-body: "Figtree Variable", "Figtree", system-ui, -apple-system, sans-serif;
+
+  /* Scale: 72 / 56 / 40 / 28 / 20 / 17 / 15 / 13 */
+  --text-72: clamp(2.5rem, 5.2vw, 4.5rem);
+  --text-56: clamp(2rem, 3.8vw, 3.5rem);
+  --text-40: clamp(1.75rem, 2.8vw, 2.5rem);
+  --text-28: clamp(1.375rem, 2vw, 1.75rem);
+  --text-20: 1.25rem;
+  --text-17: 1.0625rem;
+  --text-15: 0.9375rem;
+  --text-13: 0.8125rem;
+
+  /* Layout & focus */
+  --container-max: 1200px;
+  --focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.35);
+}

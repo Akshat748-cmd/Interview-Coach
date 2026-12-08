@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.client import AIClient, get_ai
-from app.api.deps import current_user
+from app.api.deps import require_terms_consent
 from app.core.config import Settings, get_settings
+from app.core.rate_limit import limit_session_create
 from app.db.base import get_db
 from app.db.models import InterviewSession, Job, Question, User
 from app.schemas import AnswerOut, ParsedJD, QuestionOut, ReportOut, SessionCreate, SessionOut
@@ -50,11 +51,16 @@ async def _get_owned(s: AsyncSession, session_id: str, user: User) -> InterviewS
     return sess
 
 
-@router.post("", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=SessionOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_session_create)],
+)
 async def create_session(
     body: SessionCreate,
     s: AsyncSession = Depends(get_db),
-    user: User = Depends(current_user),
+    user: User = Depends(require_terms_consent),
     ai: AIClient = Depends(get_ai),
     settings: Settings = Depends(get_settings),
 ) -> SessionOut:
@@ -98,21 +104,21 @@ async def create_session(
 
 @router.get("/{session_id}", response_model=SessionOut)
 async def get_session(
-    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(require_terms_consent)
 ) -> SessionOut:
     return _session_out(await _get_owned(s, session_id, user))
 
 
 @router.get("/{session_id}/questions", response_model=list[QuestionOut])
 async def get_questions(
-    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(require_terms_consent)
 ) -> list[QuestionOut]:
     return _session_out(await _get_owned(s, session_id, user)).questions
 
 
 @router.get("/{session_id}/answers", response_model=list[AnswerOut])
 async def list_answers(
-    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(require_terms_consent)
 ) -> list[AnswerOut]:
     from app.api.answers import answer_out
 
@@ -122,7 +128,7 @@ async def list_answers(
 
 @router.get("/{session_id}/report", response_model=ReportOut)
 async def get_report(
-    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(require_terms_consent)
 ) -> ReportOut:
     sess = await _get_owned(s, session_id, user)
     report = build_report(sess)

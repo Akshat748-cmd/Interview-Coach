@@ -1,0 +1,113 @@
+.report-page {
+  display: grid;
+  gap: 20px;
+  max-width: 880px;
+}
+
+.report-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.report-hero__copy h1 {
+  font-size: var(--text-40);
+  line-height: 1.1;
+}
+
+.report-hero__copy p {
+  margin-top: 8px;
+  color: var(--ink-soft);
+}
+
+.report-areas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 720px) {
+  .report-areas {
+    grid-template-columns: 1fr;
+  }
+}
+
+.area-card h2 {
+  font-size: var(--text-20);
+  margin-bottom: 14px;
+}
+
+.area-bars {
+  display: grid;
+  gap: 12px;
+}
+
+.area-bar__top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-15);
+  margin-bottom: 6px;
+}
+
+.area-bar__track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.area-bar__fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.area-bar__fill--good {
+  background: var(--correct);
+}
+
+.area-bar__fill--weak {
+  background: var(--incorrect);
+}
+
+.plan-checklist {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.plan-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--hairline);
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.plan-item input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  accent-color: var(--correct);
+  flex-shrink: 0;
+}
+
+.plan-item--checked span {
+  text-decoration: line-through;
+  color: var(--ink-soft);
+}
+
+.report-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

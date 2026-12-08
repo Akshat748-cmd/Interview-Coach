@@ -4,8 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import user_out
 from app.api.deps import current_user
 from app.db.base import get_db
-from app.db.models import Profile, User
-from app.schemas.auth import ProfileUpdate, UserOut
+from app.db.models import Consent, Profile, User
+from app.schemas.auth import ConsentsIn, ProfileUpdate, UserOut
 
 router = APIRouter(prefix="/me", tags=["profile"])
 
@@ -25,4 +25,18 @@ async def update_me(
         setattr(user.profile, field, value)
     await s.commit()
     await s.refresh(user, attribute_names=["profile"])
+    return user_out(user)
+
+
+@router.post("/consents", response_model=UserOut)
+async def save_consents(
+    body: ConsentsIn, user: User = Depends(current_user), s: AsyncSession = Depends(get_db)
+) -> UserOut:
+    for kind, granted in (
+        ("terms", body.accept_terms),
+        ("recording", body.consent_recording),
+    ):
+        s.add(Consent(user_id=user.id, type=kind, granted=granted))
+    await s.commit()
+    await s.refresh(user, attribute_names=["consents"])
     return user_out(user)

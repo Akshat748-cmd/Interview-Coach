@@ -103,6 +103,18 @@ cd frontend && npm test                                 # 9 tests
 - Base path `/api/v1`, Bearer JWT.
 - Errors: `{"error": {"code": "...", "message": "...", "details": ...}}`.
 
+## Integrations
+
+Each integration is completely free/open-source and controlled by environment variables. When its keys are missing, the feature disables gracefully (`404 feature_disabled` on backend OAuth routes, skipped Turnstile check, disabled UI controls on frontend) so the app runs locally with zero keys.
+
+| Integration | Purpose | Env vars | Where to create keys |
+| --- | --- | --- | --- |
+| **Google OIDC SSO** | Sign in / sign up with Google (Auth Code + PKCE, OIDC discovery + JWKS) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `OAUTH_REDIRECT_BASE` | [Google Cloud Console](https://console.cloud.google.com/apis/credentials) — create an OAuth 2.0 Web Client with redirect URI `<OAUTH_REDIRECT_BASE>/api/v1/auth/google/callback` |
+| **LinkedIn OIDC SSO** | Sign in / sign up with LinkedIn (Auth Code + PKCE, OIDC discovery + JWKS) | `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, `OAUTH_REDIRECT_BASE` | [LinkedIn Developers](https://www.linkedin.com/developers/apps) — enable *Sign In with LinkedIn using OpenID Connect* and add `<OAUTH_REDIRECT_BASE>/api/v1/auth/linkedin/callback` |
+| **Cloudflare Turnstile** | Bot protection on `/auth/register` and `/auth/forgot-password` | `TURNSTILE_SECRET_KEY` (backend), `VITE_TURNSTILE_SITE_KEY` (frontend) | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) — create a widget and copy the Site Key + Secret Key |
+| **Redis Rate Limiter** | Fixed-window throttling on login, register, forgot-password, sessions, answers (fails open if Redis is down) | `REDIS_URL` | Included in `docker-compose.yml` (`redis://redis:6379/0`) or local Redis (`redis://localhost:6379/0`) |
+| **JD File Extraction** | Extract text from PDF (`pypdf`), DOCX (`python-docx`), and UTF-8 TXT via `POST /api/v1/jobs/extract` | None (always enabled, 5 MB limit, magic-byte checked) | Built-in open-source libraries |
+
 ## Next (Sprint 1 remainder and Sprint 2)
 
 1. FR-01: mobile OTP (MSG91 / Twilio) and Google sign-in; Redis rate limits on auth endpoints.

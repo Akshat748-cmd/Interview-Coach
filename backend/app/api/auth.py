@@ -1,15 +1,19 @@
 """SRS FR-01: registration, email verification, login with lockout, refresh rotation, logout,
-password reset."""
+password reset, Turnstile bot protection, and OIDC SSO."""
 
+import secrets
 from datetime import UTC, datetime, timedelta
 
+from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import limit_forgot_password, limit_login, limit_register
 from app.core.security import (
     TokenError,
     create_access_token,
@@ -22,9 +26,10 @@ from app.core.security import (
     verify_password,
 )
 from app.db.base import get_db
-from app.db.models import AuditLog, Consent, Profile, RefreshToken, User, as_utc
+from app.db.models import AuditLog, Consent, OAuthAccount, Profile, RefreshToken, User, as_utc
 from app.schemas.auth import (
     EmailIn,
+    ForgotPasswordIn,
     LoginIn,
     ProfileOut,
     RegisterIn,
@@ -34,6 +39,8 @@ from app.schemas.auth import (
     UserOut,
 )
 from app.services.email import EmailService, get_email, reset_email, verification_email
+from app.services.oauth import callback_url, enabled_providers, get_oauth_client
+from app.services.turnstile import verify_turnstile
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -42,12 +49,15 @@ COOKIE = "refresh_token"
 
 def user_out(u: User) -> UserOut:
     p = u.profile
+    consents = getattr(u, "consents", []) or []
+    terms_accepted = any(c.type == "terms" and c.granted for c in consents)
     return UserOut(
         id=u.id,
         email=u.email,
         role=u.role,
         status=u.status,
         email_verified=u.email_verified_at is not None,
+        terms_accepted=terms_accepted,
         profile=ProfileOut(
             name=p.name if p else None,
             experience_years=p.experience_years if p else None,
@@ -59,6 +69,15 @@ def user_out(u: User) -> UserOut:
 
 def _cookie_path(settings: Settings) -> str:
     return f"{settings.api_prefix}/auth"
+
+
+def _client_ip(request: Request) -> str | None:
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd:
+        first = fwd.split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else None
 
 
 async def _issue_tokens(s: AsyncSession, user: User, response: Response, settings: Settings) -> TokenOut:
@@ -92,7 +111,154 @@ async def _by_email(s: AsyncSession, email: str) -> User | None:
     return (await s.execute(stmt)).scalar_one_or_none()
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.get("/providers")
+async def oauth_providers(settings: Settings = Depends(get_settings)) -> dict[str, bool]:
+    return enabled_providers(settings)
+
+
+@router.get("/{provider}/start")
+async def oauth_start(
+    provider: str,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+):
+    client = get_oauth_client(provider, settings)
+    if client is None:
+        raise AppError(404, "feature_disabled", f"{provider.title()} sign-in is not enabled.")
+    return await client.authorize_redirect(request, callback_url(provider, settings))
+
+
+@router.get("/{provider}/callback")
+async def oauth_callback(
+    provider: str,
+    request: Request,
+    s: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    client = get_oauth_client(provider, settings)
+    if client is None:
+        raise AppError(404, "feature_disabled", f"{provider.title()} sign-in is not enabled.")
+
+    try:
+        token = await client.authorize_access_token(request)
+    except OAuthError as exc:
+        raise AppError(400, "oauth_failed", "Single sign-on verification failed.") from exc
+    except Exception as exc:
+        raise AppError(400, "oauth_failed", "Single sign-on verification failed.") from exc
+
+    userinfo = token.get("userinfo")
+    if not token.get("id_token") or not isinstance(userinfo, dict) or not userinfo.get("sub"):
+        raise AppError(400, "oauth_failed", "Missing verified identity claims from provider.")
+
+    sub = str(userinfo["sub"])
+    email = str(userinfo.get("email") or "").strip().lower() or None
+    email_verified = bool(userinfo.get("email_verified"))
+    name = str(userinfo.get("name") or "").strip() or None
+    ip = _client_ip(request)
+    frontend = settings.frontend_url.rstrip("/")
+
+    existing_link = (
+        await s.execute(
+            select(OAuthAccount).where(
+                OAuthAccount.provider == provider,
+                OAuthAccount.provider_user_id == sub,
+            )
+        )
+    ).scalar_one_or_none()
+
+    target_path = "/auth/callback"
+    now = datetime.now(UTC)
+
+    if existing_link is not None:
+        user = await s.get(User, existing_link.user_id)
+        if user is None or user.deleted_at is not None or user.status != "active":
+            return RedirectResponse(f"{frontend}/login?error=account_blocked", status_code=302)
+        user.last_login_at = now
+        s.add(
+            AuditLog(
+                actor_id=user.id,
+                action="sso_login",
+                entity="user",
+                entity_id=user.id,
+                after={"provider": provider},
+                ip=ip,
+            )
+        )
+        if not any(c.type == "terms" and c.granted for c in (user.consents or [])):
+            target_path = "/welcome/consent"
+    else:
+        if not email or not email_verified:
+            return RedirectResponse(f"{frontend}/login?error=email_unverified_at_provider", status_code=302)
+
+        user = await _by_email(s, email)
+        if user is not None:
+            if user.status != "active":
+                return RedirectResponse(f"{frontend}/login?error=account_blocked", status_code=302)
+            s.add(
+                OAuthAccount(
+                    user_id=user.id,
+                    provider=provider,
+                    provider_user_id=sub,
+                    email=email,
+                )
+            )
+            if user.email_verified_at is None:
+                user.email_verified_at = now
+            user.last_login_at = now
+            s.add(
+                AuditLog(
+                    actor_id=user.id,
+                    action="sso_account_linked",
+                    entity="user",
+                    entity_id=user.id,
+                    after={"provider": provider},
+                    ip=ip,
+                )
+            )
+            if not any(c.type == "terms" and c.granted for c in (user.consents or [])):
+                target_path = "/welcome/consent"
+        else:
+            user = User(
+                email=email,
+                password_hash=hash_password(secrets.token_urlsafe(32)),
+                email_verified_at=now,
+                last_login_at=now,
+                consents=[],
+            )
+            user.profile = Profile(name=name)
+            s.add(user)
+            await s.flush()
+            s.add(
+                OAuthAccount(
+                    user_id=user.id,
+                    provider=provider,
+                    provider_user_id=sub,
+                    email=email,
+                )
+            )
+            s.add(
+                AuditLog(
+                    actor_id=user.id,
+                    action="sso_signup",
+                    entity="user",
+                    entity_id=user.id,
+                    after={"provider": provider},
+                    ip=ip,
+                )
+            )
+            target_path = "/welcome/consent"
+
+    redirect = RedirectResponse(f"{frontend}{target_path}", status_code=302)
+    await _issue_tokens(s, user, redirect, settings)
+    return redirect
+
+
+@router.post(
+    "/register",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_register)],
+)
 async def register(
     body: RegisterIn,
     request: Request,
@@ -100,6 +266,8 @@ async def register(
     mailer: EmailService = Depends(get_email),
     settings: Settings = Depends(get_settings),
 ) -> UserOut:
+    await verify_turnstile(body.captcha_token, _client_ip(request), secret=settings.turnstile_secret_key)
+
     email = body.email.lower()
     if await _by_email(s, email):
         raise AppError(409, "email_taken", "An account with this email already exists")
@@ -127,10 +295,11 @@ async def register(
             action="register",
             entity="user",
             entity_id=user.id,
-            ip=request.client.host if request.client else None,
+            ip=_client_ip(request),
         )
     )
     await s.commit()
+    await s.refresh(user, attribute_names=["consents"])
 
     if settings.require_email_verification:
         await mailer.send(verification_email(email, create_email_token(user.id, "verify_email")))
@@ -162,7 +331,7 @@ async def resend_verification(
     return {"status": "sent_if_account_exists"}
 
 
-@router.post("/login", response_model=TokenOut)
+@router.post("/login", response_model=TokenOut, dependencies=[Depends(limit_login)])
 async def login(
     body: LoginIn,
     response: Response,
@@ -197,7 +366,7 @@ async def login(
                     action="account_locked",
                     entity="user",
                     entity_id=user.id,
-                    ip=request.client.host if request.client else None,
+                    ip=_client_ip(request),
                 )
             )
         await s.commit()
@@ -279,10 +448,20 @@ async def logout(
     return response
 
 
-@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/forgot-password",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(limit_forgot_password)],
+)
 async def forgot_password(
-    body: EmailIn, s: AsyncSession = Depends(get_db), mailer: EmailService = Depends(get_email)
+    body: ForgotPasswordIn,
+    request: Request,
+    s: AsyncSession = Depends(get_db),
+    mailer: EmailService = Depends(get_email),
+    settings: Settings = Depends(get_settings),
 ) -> dict:
+    await verify_turnstile(body.captcha_token, _client_ip(request), secret=settings.turnstile_secret_key)
+
     user = await _by_email(s, body.email)
     if user and user.status == "active":
         token = create_email_token(user.id, "reset_password", user.password_hash)

@@ -4,8 +4,9 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import admin, answers, auth, me, sessions
+from app.api import admin, answers, auth, jobs, me, sessions
 from app.core.config import get_settings
 from app.core.errors import install_error_handlers
 from app.db import base as db
@@ -34,6 +35,15 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.jwt_secret,
+        session_cookie="oauth_state",
+        max_age=600,
+        path=f"{settings.api_prefix}/auth",
+        same_site="lax",
+        https_only=settings.cookie_secure,
+    )
+    app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
@@ -45,7 +55,7 @@ def create_app() -> FastAPI:
     async def health() -> dict:
         return {"status": "ok", "environment": settings.environment, "ai_provider": settings.ai_provider}
 
-    for r in (auth.router, me.router, sessions.router, answers.router, admin.router):
+    for r in (auth.router, me.router, jobs.router, sessions.router, answers.router, admin.router):
         app.include_router(r, prefix=settings.api_prefix)
     return app
 

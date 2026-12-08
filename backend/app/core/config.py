@@ -29,6 +29,16 @@ class Settings(BaseSettings):
     lockout_minutes: int = 15
     cookie_secure: bool = False  # True behind HTTPS (staging / production)
 
+    # --- OIDC SSO (Google / LinkedIn) ---
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    linkedin_client_id: str | None = None
+    linkedin_client_secret: str | None = None
+    oauth_redirect_base: str = "http://localhost:8000"
+
+    # --- Bot protection (Cloudflare Turnstile) ---
+    turnstile_secret_key: str | None = None
+
     # --- AI (SDD section 5). "mock" for local dev and tests. ---
     ai_provider: str = "mock"
     ai_api_key: str | None = None
@@ -36,6 +46,7 @@ class Settings(BaseSettings):
     # --- Interview rules (SRS FR-02 .. FR-05) ---
     min_jd_words: int = 20
     max_jd_words: int = 5000
+    max_jd_extract_mb: int = 5
     questions_per_session: int = 10
     max_audio_mb: int = 10
     allowed_audio_types: tuple[str, ...] = (
