@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.ts","./src/main.tsx","./src/setupTests.ts","./src/types.ts","./src/useRecorder.ts","./src/vite-env.d.ts","./src/components/Interview.tsx","./src/components/JDForm.tsx","./src/components/ReportView.tsx","./src/components/ReviewCard.test.tsx","./src/components/ReviewCard.tsx","./vite.config.ts"],"version":"5.9.3"}

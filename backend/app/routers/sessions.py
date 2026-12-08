@@ -1,0 +1,132 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.config import Settings, get_settings
+from app.db import get_db
+from app.deps import current_user
+from app.models import InterviewSession, Job, Question, User
+from app.schemas import AnswerOut, ParsedJD, QuestionOut, ReportOut, SessionCreate, SessionOut
+from app.services.ai_client import AIClient, get_ai
+from app.services.jd_parser import JDParseError, JDTooShortError, parse_jd
+from app.services.question_gen import QuestionGenerationError, generate_questions
+from app.services.report import build_report
+
+router = APIRouter(prefix="/sessions", tags=["sessions"])
+
+
+def _session_out(sess: InterviewSession) -> SessionOut:
+    return SessionOut(
+        id=sess.id,
+        status=sess.status,
+        job_title=sess.job.title,
+        company=sess.job.company,
+        parsed_jd=ParsedJD.model_validate(sess.job.parsed),
+        questions=[
+            QuestionOut(id=q.id, order=q.order, type=q.type, skill=q.skill, text=q.text)
+            for q in sess.questions
+        ],
+    )
+
+
+async def _load(s: AsyncSession, session_id: str) -> InterviewSession | None:
+    stmt = (
+        select(InterviewSession)
+        .where(InterviewSession.id == session_id)
+        .options(
+            selectinload(InterviewSession.job),
+            selectinload(InterviewSession.questions).selectinload(Question.answers),
+        )
+        .execution_options(populate_existing=True)
+    )
+    return (await s.execute(stmt)).scalar_one_or_none()
+
+
+async def _get_owned(s: AsyncSession, session_id: str, user: User) -> InterviewSession:
+    sess = await _load(s, session_id)
+    if sess is None or sess.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    return sess
+
+
+@router.post("", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
+async def create_session(
+    body: SessionCreate,
+    s: AsyncSession = Depends(get_db),
+    user: User = Depends(current_user),
+    ai: AIClient = Depends(get_ai),
+    settings: Settings = Depends(get_settings),
+) -> SessionOut:
+    try:
+        parsed = await parse_jd(body.jd_text, ai=ai, min_words=settings.min_jd_words)
+        generated = await generate_questions(parsed, ai=ai, n=settings.questions_per_session)
+    except JDTooShortError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    except (JDParseError, QuestionGenerationError) as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
+
+    job = Job(
+        title=body.title or parsed.role,
+        company=body.company,
+        jd_text=body.jd_text.strip(),
+        parsed=parsed.model_dump(mode="json"),
+    )
+    s.add(job)
+    await s.flush()
+
+    sess = InterviewSession(user_id=user.id, job_id=job.id)
+    s.add(sess)
+    await s.flush()
+
+    for i, q in enumerate(generated, start=1):
+        s.add(
+            Question(
+                session_id=sess.id,
+                order=i,
+                type=q.type.value,
+                skill=q.skill,
+                text=q.text,
+                rubric=q.rubric.model_dump(mode="json"),
+            )
+        )
+    await s.commit()
+
+    return _session_out(await _load(s, sess.id))
+
+
+@router.get("/{session_id}", response_model=SessionOut)
+async def get_session(
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+) -> SessionOut:
+    return _session_out(await _get_owned(s, session_id, user))
+
+
+@router.get("/{session_id}/questions", response_model=list[QuestionOut])
+async def get_questions(
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+) -> list[QuestionOut]:
+    return _session_out(await _get_owned(s, session_id, user)).questions
+
+
+@router.get("/{session_id}/answers", response_model=list[AnswerOut])
+async def list_answers(
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+) -> list[AnswerOut]:
+    from app.routers.answers import answer_out
+
+    sess = await _get_owned(s, session_id, user)
+    return [answer_out(a) for q in sess.questions for a in q.answers]
+
+
+@router.get("/{session_id}/report", response_model=ReportOut)
+async def get_report(
+    session_id: str, s: AsyncSession = Depends(get_db), user: User = Depends(current_user)
+) -> ReportOut:
+    sess = await _get_owned(s, session_id, user)
+    report = build_report(sess)
+    sess.readiness_score = report.readiness_score
+    if report.answered == report.total_questions:
+        sess.status = "completed"
+    await s.commit()
+    return report
