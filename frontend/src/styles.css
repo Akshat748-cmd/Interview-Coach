@@ -90,3 +90,14 @@ input:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: -
 .score__label { font-weight: 600; }
 .row + h4 { margin-top: 24px; }
 .plan { padding-left: 20px; line-height: 1.7; font-size: 15px; }
+
+/* auth */
+.auth { max-width: 440px; margin: 24px auto 0; }
+.auth form { margin-top: 4px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
+.check input { width: auto; margin-top: 3px; }
+.center { text-align: center; margin-top: 16px; }
+a { color: var(--brand); }
+.logo { text-decoration: none; }
+.topbar__user { display: flex; gap: 12px; align-items: center; }
+a.btn { display: inline-block; text-decoration: none; margin-top: 8px; }

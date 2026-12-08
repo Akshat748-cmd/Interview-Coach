@@ -1,59 +1,67 @@
-import { useState } from "react";
-import { api } from "./api";
-import { Interview } from "./components/Interview";
-import { JDForm } from "./components/JDForm";
-import { ReportView } from "./components/ReportView";
-import type { Report, Session } from "./types";
+import type { ReactNode } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AuthProvider, useAuth } from "./auth/AuthContext";
+import {
+  ForgotPasswordPage,
+  LoginPage,
+  RegisterPage,
+  ResetPasswordPage,
+  VerifyEmailPage,
+} from "./auth/AuthPages";
+import { InterviewApp } from "./InterviewApp";
 
-type Stage = { name: "jd" } | { name: "interview"; session: Session } | { name: "report"; report: Report };
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { user, ready } = useAuth();
+  const loc = useLocation();
+  if (!ready) return <p className="muted center">Loading…</p>;
+  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  return <>{children}</>;
+}
+
+function GuestOnly({ children }: { children: ReactNode }) {
+  const { user, ready } = useAuth();
+  if (!ready) return null;
+  return user ? <Navigate to="/" replace /> : <>{children}</>;
+}
+
+function TopBar() {
+  const { user, logout } = useAuth();
+  return (
+    <header className="topbar">
+      <Link to="/" className="logo">
+        Interview Coach
+      </Link>
+      {user && (
+        <span className="topbar__user">
+          <span className="muted">{user.profile.name || user.email}</span>
+          <button className="link" onClick={logout}>
+            Log out
+          </button>
+        </span>
+      )}
+    </header>
+  );
+}
 
 export default function App() {
-  const [stage, setStage] = useState<Stage>({ name: "jd" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function start(jd: string, title: string, company: string) {
-    setBusy(true);
-    setError(null);
-    try {
-      const session = await api.createSession(jd, title, company);
-      setStage({ name: "interview", session });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function finish(sessionId: string) {
-    try {
-      setStage({ name: "report", report: await api.getReport(sessionId) });
-    } catch (e) {
-      setError((e as Error).message);
-      setStage({ name: "jd" });
-    }
-  }
-
   return (
-    <div className="app">
-      <header className="topbar">
-        <span className="logo">Interview Coach</span>
-        {stage.name === "interview" && (
-          <span className="muted">
-            {stage.session.job_title}
-            {stage.session.company ? ` · ${stage.session.company}` : ""}
-          </span>
-        )}
-      </header>
-      <main>
-        {stage.name === "jd" && <JDForm onStart={start} busy={busy} error={error} />}
-        {stage.name === "interview" && (
-          <Interview session={stage.session} onFinish={() => finish(stage.session.id)} />
-        )}
-        {stage.name === "report" && (
-          <ReportView report={stage.report} onRestart={() => setStage({ name: "jd" })} />
-        )}
-      </main>
-    </div>
+    <BrowserRouter>
+      <AuthProvider>
+        <div className="app">
+          <TopBar />
+          <main>
+            <Routes>
+              <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
+              <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/" element={<RequireAuth><InterviewApp /></RequireAuth>} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </main>
+        </div>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

@@ -7,11 +7,10 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // /api/* -> FastAPI on :8000 (no CORS headaches in dev)
+      // /api/v1/* -> FastAPI on :8000. Same origin in dev, so the refresh cookie just works.
       "/api": {
         target: "http://localhost:8000",
         changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/api/, ""),
       },
     },
   },

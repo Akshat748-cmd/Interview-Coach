@@ -1,80 +1,112 @@
-# Interview Coach: JD-based AI mock interview
+# Interview Coach: JD-based AI mock interview platform
 
-Candidate pastes a job description. The app asks 10 questions based on it (technical,
-behavioural, situational, experience gap). The candidate answers by voice, every answer
-is saved, and a review comes back after each one: Correct / Partially correct / Not correct,
-what was missing, a better answer, and Learn more topics. A readiness report comes at the end.
+Client project by Appic Softwares. Source of truth for scope and design is the project
+documentation set (00 Overview, 01 BRD, 02 PRD & SRS, 03 Technical Design, 04 Execution Plan,
+05 QA, UAT & Handover). Requirement IDs (FR-xx, NFR-xx) and test case IDs (TC-xx) used in
+code and tests refer to those documents.
+
+## Status
+
+| Phase (04 Execution Plan) | State |
+| --- | --- |
+| P3 Technical setup: repo layout, migrations, CI, Docker | Done |
+| Sprint 1: FR-01 auth | Done (email + password; OTP and Google login pending) |
+| Sprint 1: FR-02 JD intake | Text paste done; PDF/DOCX upload pending |
+| Prototype carried over: FR-03 to FR-08 on MockAI | Working, to be hardened in Sprints 2-3 |
+
+## Repository layout
 
 ```
 interview-coach/
-  backend/    FastAPI + SQLAlchemy (async) + pytest
-  frontend/   React + Vite + TypeScript + Vitest
+  backend/                 FastAPI service
+    app/
+      api/                 routers: auth, me, sessions, answers, admin (+ deps: JWT, RBAC)
+      core/                config, security (argon2, JWT, refresh tokens), error envelope
+      db/                  SQLAlchemy models + engine
+      schemas/             Pydantic: auth, interview + AI contracts
+      services/            jd_parser, question_gen, stt, evaluator, report, email
+      ai/                  provider interface + MockAI
+      workers/             background processing of answers
+    alembic/               migrations (verified on PostgreSQL 16)
+    tests/                 pytest: 45 tests, run on SQLite and PostgreSQL
+  frontend/                React + Vite + TypeScript (+ React Router), Vitest
+  docs/adr/                architecture decision records
+  .github/workflows/ci.yml lint, migrations check, tests on Postgres, frontend build
+  docker-compose.yml       postgres, redis, api, web
 ```
 
-## Run it locally
+## Run locally
 
-**Backend** (Python 3.11+):
+### Option A: Docker (full stack, PostgreSQL)
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8080. API docs: http://localhost:8000/api/v1/docs.
+The verification email is printed in the `api` container logs (`docker compose logs -f api`).
+
+### Option B: without Docker
+
+```bash
+# backend
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+cp .env.example .env            # SQLite by default; set REQUIRE_EMAIL_VERIFICATION=false to skip email step
+uvicorn app.main:app --reload --port 8000
+
+# frontend (second terminal)
+cd frontend
+npm install
+npm run dev                     # http://localhost:5173 (proxies /api to :8000)
+```
+
+Use Chrome or Edge for live speech-to-text in the browser.
+
+## Database migrations
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-cp .env.example .env
-uvicorn app.main:app --reload --port 8000
+alembic upgrade head                                   # apply
+alembic revision --autogenerate -m "add answer_flags"  # after changing app/db/models.py
+alembic check                                          # CI fails if models and migrations differ
 ```
 
-API docs: http://localhost:8000/docs
-
-**Frontend** (Node 18+), in a second terminal:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173 in **Chrome or Edge**. They give live speech-to-text in the
-browser; other browsers can type the answer.
+SQLite in local dev creates tables automatically. Every other environment must run
+`alembic upgrade head` (the Docker entrypoint does this on start).
 
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 23 tests: T1 T2 T3 T5 T6 T7 T9 T12 T13 T15
-cd frontend && npm test          # 4 tests: T14 review card
-cd backend && ruff check app tests
+cd backend && pytest -q                                 # SQLite
+TEST_DATABASE_URL=postgresql+asyncpg://ic:ic@localhost:5432/interview_coach_test pytest -q
+cd backend && ruff check app tests && ruff format --check app tests
+cd frontend && npm test                                 # 9 tests
 ```
 
-## How the AI is wired today
+## Auth design (FR-01, SDD section 7)
 
-All AI calls go through `backend/app/services/ai_client.py` (`AIClient` interface).
-Today `AI_PROVIDER=mock` uses `MockAI`, a deterministic rule-based stand-in:
+- Passwords: argon2. Policy: 8+ characters with a number.
+- Access token: JWT, 15 minutes, kept in memory in the browser.
+- Refresh token: random 384-bit value in an httpOnly, SameSite=Lax cookie scoped to
+  `/api/v1/auth`, stored hashed, rotated on every use. Reusing a rotated token revokes every
+  session of that user.
+- Lockout: 5 wrong passwords lock the account for 15 minutes (audit logged).
+- Email verification required before login (configurable). Password reset links stop working
+  once used.
+- Unknown email and wrong password return the same response (no account enumeration).
+- Consents (terms, recording, marketing) and security events go to `consents` and `audit_logs`.
 
-- **JD parsing:** keyword matching against a skill catalog plus a seniority regex.
-- **Questions:** templates with a 40/30/20/10 type mix, each with a rubric of key points.
-- **Speech-to-text:** the browser's Web Speech API transcript is sent with the audio.
-- **Evaluation:** rubric keyword coverage, then a score out of 10 and a verdict.
+## API conventions
 
-To go live, implement `AIClient` with a real LLM (JSON output) and STT provider, return it
-from `get_ai()`, and set `AI_PROVIDER` / `AI_API_KEY`. The tests keep using `MockAI`.
+- Base path `/api/v1`, Bearer JWT.
+- Errors: `{"error": {"code": "...", "message": "...", "details": ...}}`.
 
-## API
+## Next (Sprint 1 remainder and Sprint 2)
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| POST | /sessions | JD in, session + 10 questions out (400 if JD under 20 words) |
-| GET | /sessions/{id} | Session with parsed JD and questions |
-| GET | /sessions/{id}/questions | Questions only |
-| GET | /sessions/{id}/answers | All answers in the session |
-| GET | /sessions/{id}/report | Readiness score, strong/weak areas, practice plan |
-| POST | /answers | multipart: question_id, audio (optional), transcript (optional), duration_sec |
-| GET | /answers/{id} | Status (processing/done/failed), transcript, verdict, review |
-
-Auth for now is an `X-User-Id` header (the frontend makes one per browser). Swap it for JWT
-in `app/deps.py`.
-
-## Next steps
-
-1. Real LLM + STT behind `AIClient`, then the golden-set evals (T4, T8, T10, T11).
-2. Postgres + Alembic migrations (set `DATABASE_URL=postgresql+asyncpg://...`).
-3. JWT auth, S3 signed-URL uploads, Celery/ARQ worker instead of BackgroundTasks.
-4. Delete-my-data endpoint (T17) and a load test (T18).
+1. FR-01: mobile OTP (MSG91 / Twilio) and Google sign-in; Redis rate limits on auth endpoints.
+2. FR-02: PDF/DOCX JD upload, parsed-skills review and edit screen.
+3. Real AI provider behind `app/ai/client.py` after ADR-005 (STT Hinglish benchmark).
+4. S3 signed-URL uploads and a Celery worker in place of BackgroundTasks.
+5. SES email provider for staging and production.

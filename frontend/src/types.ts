@@ -63,3 +63,26 @@ export interface Report {
   weak_areas: AreaScore[];
   practice_plan: string[];
 }
+
+export interface Profile {
+  name: string | null;
+  experience_years: number | null;
+  current_role: string | null;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  role: "candidate" | "recruiter" | "admin" | "super_admin";
+  status: string;
+  email_verified: boolean;
+  profile: Profile;
+  created_at: string;
+}
+
+export interface TokenResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_in: number;
+  user: User;
+}
