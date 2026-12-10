@@ -126,7 +126,7 @@
   flex-wrap: wrap;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .dash-top-grid {
     grid-template-columns: 1fr;
   }
@@ -136,5 +136,10 @@
   .dash-cta {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .dash-cta .orb--lg {
+    width: 88px;
+    height: 88px;
   }
 }

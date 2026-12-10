@@ -865,7 +865,7 @@ export function LandingPage() {
         </section>
 
         {/* 11. Final CTA */}
-        <section className="landing-section--compact" style={{ paddingBottom: 96 }}>
+        <section className="landing-section--compact" style={{ paddingBottom: 56 }}>
           <motion.div {...reveal}>
             <Glass variant="panel" className="final-cta">
               <Orb size="lg" />

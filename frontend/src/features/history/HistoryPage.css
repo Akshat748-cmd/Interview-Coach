@@ -82,4 +82,17 @@
   justify-content: space-between;
   gap: 12px;
   margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .history-search {
+    width: 100%;
+  }
+
+  .history-table th,
+  .history-table td {
+    padding: 10px 8px;
+    font-size: var(--text-13);
+  }
 }

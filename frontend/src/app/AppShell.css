@@ -1,11 +1,12 @@
 .app-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  gap: 24px;
+  grid-template-columns: clamp(208px, 20vw, 248px) minmax(0, 1fr);
+  gap: clamp(16px, 2vw, 24px);
   width: min(100%, 1340px);
   margin: 0 auto;
-  padding: 20px;
+  padding: clamp(14px, 2vw, 20px);
+  overflow-x: clip;
 }
 
 .app-sidebar {
@@ -15,7 +16,7 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 20px 16px;
+  padding: 20px 14px;
   background: rgba(255, 255, 255, 0.78);
 }
 
@@ -27,7 +28,7 @@
   border-bottom: 1px solid var(--hairline);
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   letter-spacing: -0.02em;
   color: var(--ink);
 }
@@ -97,7 +98,7 @@
 
 .app-main {
   min-width: 0;
-  padding: 4px 0 40px;
+  padding: 4px 0 36px;
 }
 
 .app-mobile-top {
@@ -111,8 +112,8 @@
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;
-    padding: 14px 16px 88px;
-    gap: 16px;
+    padding: 14px 14px 86px;
+    gap: 14px;
   }
 
   .app-sidebar {
@@ -128,15 +129,16 @@
 
   .app-tabbar {
     position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
     z-index: 40;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    padding: 6px;
+    padding: 5px;
+    gap: 2px;
     border-radius: var(--radius-pill);
-    background: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.9);
   }
 
   .app-tabbar__link {
@@ -144,8 +146,9 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     min-height: 46px;
+    padding: 4px 2px;
     border-radius: var(--radius-pill);
     font-size: 11px;
     font-weight: 600;

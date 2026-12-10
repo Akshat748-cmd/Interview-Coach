@@ -23,6 +23,12 @@
   gap: 6px;
 }
 
+@media (max-width: 480px) {
+  .segmented-progress {
+    gap: 4px;
+  }
+}
+
 .segmented-progress__seg {
   height: 6px;
   border-radius: 999px;
@@ -110,7 +116,7 @@
   color: var(--ink);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .recorder-stage {
     grid-template-columns: 1fr;
     justify-items: center;
