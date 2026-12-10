@@ -1,5 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -9,7 +9,16 @@ from app.core.config import Settings, get_settings
 from app.core.rate_limit import limit_session_create
 from app.db.base import get_db
 from app.db.models import InterviewSession, Job, Question, User
-from app.schemas import AnswerOut, ParsedJD, QuestionOut, ReportOut, SessionCreate, SessionOut
+from app.schemas import (
+    AnswerOut,
+    ParsedJD,
+    QuestionOut,
+    ReportOut,
+    SessionCreate,
+    SessionOut,
+    SessionPage,
+    SessionSummary,
+)
 from app.services.jd_parser import JDParseError, JDTooShortError, parse_jd
 from app.services.question_gen import QuestionGenerationError, generate_questions
 from app.services.report import build_report
@@ -100,6 +109,43 @@ async def create_session(
     await s.commit()
 
     return _session_out(await _load(s, sess.id))
+
+
+@router.get("", response_model=SessionPage)
+async def list_sessions(
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=10, ge=1, le=50),
+    s: AsyncSession = Depends(get_db),
+    user: User = Depends(require_terms_consent),
+) -> SessionPage:
+    """The caller's interviews, newest first (Dashboard and History)."""
+    base = select(InterviewSession).where(InterviewSession.user_id == user.id)
+    total = (await s.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
+    rows = (
+        await s.execute(
+            base.options(
+                selectinload(InterviewSession.job),
+                selectinload(InterviewSession.questions).selectinload(Question.answers),
+            )
+            .order_by(InterviewSession.started_at.desc(), InterviewSession.id)
+            .offset((page - 1) * size)
+            .limit(size)
+        )
+    ).scalars()
+    items = [
+        SessionSummary(
+            id=sess.id,
+            status=sess.status,
+            job_title=sess.job.title,
+            company=sess.job.company,
+            started_at=sess.started_at,
+            answered=sum(1 for q in sess.questions if any(a.status == "done" for a in q.answers)),
+            total_questions=len(sess.questions),
+            readiness_score=sess.readiness_score,
+        )
+        for sess in rows
+    ]
+    return SessionPage(items=items, page=page, size=size, total=total)
 
 
 @router.get("/{session_id}", response_model=SessionOut)

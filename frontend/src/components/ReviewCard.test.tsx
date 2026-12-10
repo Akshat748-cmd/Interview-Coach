@@ -1,7 +1,7 @@
 // T14: after every answer the review card shows the verdict, and "Not correct" shows Learn more.
 import { render, screen } from "@testing-library/react";
 import { ReviewCard } from "./ReviewCard";
-import type { AnswerReview } from "../types";
+import type { AnswerReview } from "../api/types";
 
 const base: AnswerReview = {
   verdict: "incorrect",

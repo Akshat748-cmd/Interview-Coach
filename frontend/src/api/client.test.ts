@@ -1,6 +1,6 @@
 // Access token expiry: the client refreshes once and retries the original call.
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, api, auth, setAccessToken } from "./api";
+import { ApiError, api, auth, setAccessToken } from "./client";
 
 const ok = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -48,4 +48,20 @@ test("422 shows the first field message", async () => {
   await expect(
     auth.register({ email: "a@b.com", password: "x", name: "", accept_terms: true, consent_recording: true }),
   ).rejects.toThrow(/at least 8 characters/);
+});
+
+test("session list comes only from the server (no local cache fallback)", async () => {
+  setAccessToken("t");
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(err(405, "method_not_allowed"));
+  await expect(api.listSessions()).rejects.toMatchObject({ status: 405 });
+});
+
+test("session list passes page and size", async () => {
+  setAccessToken("t");
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(ok({ items: [], page: 2, size: 5, total: 0 }));
+  const page = await api.listSessions(2, 5);
+  expect(page.total).toBe(0);
+  expect(String(spy.mock.calls[0][0])).toBe("/api/v1/sessions?page=2&size=5");
 });

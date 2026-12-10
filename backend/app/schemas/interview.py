@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -78,6 +79,24 @@ class QuestionOut(BaseModel):
     type: QuestionType
     skill: str | None
     text: str
+
+
+class SessionSummary(BaseModel):
+    id: str
+    status: str
+    job_title: str | None
+    company: str | None
+    started_at: datetime
+    answered: int
+    total_questions: int
+    readiness_score: float | None
+
+
+class SessionPage(BaseModel):
+    items: list[SessionSummary]
+    page: int
+    size: int
+    total: int
 
 
 class SessionOut(BaseModel):

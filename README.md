@@ -90,8 +90,20 @@ cd frontend && npm test                                 # 9 tests
 - Passwords: argon2. Policy: 8+ characters with a number.
 - Access token: JWT, 15 minutes, kept in memory in the browser.
 - Refresh token: random 384-bit value in an httpOnly, SameSite=Lax cookie scoped to
-  `/api/v1/auth`, stored hashed, rotated on every use. Reusing a rotated token revokes every
-  session of that user.
+  `/api/v1/auth`, stored hashed, rotated on every use. Tokens from one login form a family.
+- Multiple tabs: the browser serialises refreshes with the Web Locks API, and the server accepts
+  a just-rotated token for `REFRESH_REUSE_GRACE_SECONDS` (default 30) by issuing the family's next
+  token. Replaying a rotated token after that window, or one ended by logout or password reset,
+  revokes every session of that user (`refresh_reuse_detected` in the audit log).
+- Absolute session lifetime: a login ends `SESSION_MAX_DAYS` (default 30) after it started,
+  however active the user is (`session_expired`).
+- CSRF: `/auth/refresh` and `/auth/logout` reject requests whose Origin (or Referer) is not in
+  `CORS_ORIGINS` / `FRONTEND_URL` (`bad_origin`). Requests with neither header are allowed only
+  in local and test environments. SameSite=Lax is the first layer.
+- Signing keys: `JWT_SECRETS` is an ordered list. The first key signs, every key verifies, and
+  tokens carry a `kid` header. To rotate, put the new key first and drop the old one after the
+  longest token lifetime (24 hours for email links). `JWT_SECRET` still works as a single key.
+- Logging out in one tab logs out every open tab (BroadcastChannel).
 - Lockout: 5 wrong passwords lock the account for 15 minutes (audit logged).
 - Email verification required before login (configurable). Password reset links stop working
   once used.

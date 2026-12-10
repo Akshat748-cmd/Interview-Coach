@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { auth, onExpired, refreshSession } from "../../api/client";
+import { auth, onExpired, onLogoutInAnotherTab, refreshSession } from "../../api/client";
 import type { Profile, User } from "../../api/types";
 
 interface AuthState {
@@ -37,6 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Restore the session from the httpOnly refresh cookie after a page reload.
     refresh().finally(() => setReady(true));
     onExpired(() => setUser(null));
+    onLogoutInAnotherTab(() => setUser(null)); // logging out in one tab logs out every tab
   }, [refresh]);
 
   const login = useCallback(async (email: string, password: string) => {

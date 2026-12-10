@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } f
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Mic, RotateCcw, Square, Volume2, WifiOff } from "lucide-react";
 import { api } from "../../api/client";
-import { updateCachedAnswerProgress } from "../../api/sessionCache";
 import type { Answer, Session } from "../../api/types";
 import { Glass } from "../../components/Glass";
 import { Orb } from "../../components/Orb";
@@ -176,7 +175,6 @@ export function InterviewRoom({ initialSession }: { initialSession?: Session }) 
           setAnsweredIds((prev) => {
             const next = new Set(prev);
             next.add(currentQuestion.id);
-            updateCachedAnswerProgress(session.id, next.size, session.questions.length);
             return next;
           });
         }

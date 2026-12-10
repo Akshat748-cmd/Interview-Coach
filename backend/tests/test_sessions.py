@@ -1,8 +1,14 @@
 """T3 (question generation) + T5 (no illegal questions) + T15 (report)."""
 
 from collections import Counter
+from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import update
+
+from app.db import base as db
+from app.db.models import InterviewSession
 from app.services.question_gen import BANNED_TOPICS
+from tests.conftest import register_and_login
 
 
 async def test_t3_session_has_8_to_12_questions_with_rubric(client, java_jd):
@@ -51,6 +57,77 @@ async def test_get_questions_for_session(client, java_jd):
 async def test_unknown_session_is_404(client):
     res = await client.get("/sessions/nope/questions")
     assert res.status_code == 404
+
+
+async def test_list_sessions_requires_auth(api):
+    res = await api.get("/sessions")
+    assert res.status_code == 401
+
+
+async def test_list_sessions_newest_first_answered_count_and_pagination(app, client, java_jd):
+    # Create 3 sessions with distinct timestamps
+    s1 = (await client.post("/sessions", json={"jd_text": java_jd, "title": "First Role"})).json()
+    s2 = (
+        await client.post(
+            "/sessions",
+            json={"jd_text": java_jd, "title": "Second Role", "company": "Acme"},
+        )
+    ).json()
+    s3 = (await client.post("/sessions", json={"jd_text": java_jd, "title": "Third Role"})).json()
+
+    # Answer Q1 twice (retries should count as 1 answered question) and Q2 once in s2
+    await client.post(
+        "/answers", data={"question_id": s2["questions"][0]["id"], "transcript": "Java Spring first"}
+    )
+    await client.post(
+        "/answers", data={"question_id": s2["questions"][0]["id"], "transcript": "Java Spring retry"}
+    )
+    await client.post(
+        "/answers", data={"question_id": s2["questions"][1]["id"], "transcript": "Java project trade-off"}
+    )
+
+    now = datetime.now(UTC)
+    async with db.sessionmaker()() as s:
+        await s.execute(
+            update(InterviewSession)
+            .where(InterviewSession.id == s1["id"])
+            .values(started_at=now - timedelta(hours=3))
+        )
+        await s.execute(
+            update(InterviewSession)
+            .where(InterviewSession.id == s2["id"])
+            .values(started_at=now - timedelta(hours=2))
+        )
+        await s.execute(
+            update(InterviewSession)
+            .where(InterviewSession.id == s3["id"])
+            .values(started_at=now - timedelta(hours=1))
+        )
+        await s.commit()
+
+    # Other user's session must never appear
+    other = await register_and_login(app, "other-list@example.com")
+    await other.post("/sessions", json={"jd_text": java_jd, "title": "Other User Role"})
+    await other.aclose()
+
+    page1 = await client.get("/sessions?page=1&size=2")
+    assert page1.status_code == 200
+    body1 = page1.json()
+    assert body1["page"] == 1
+    assert body1["size"] == 2
+    assert body1["total"] == 3
+    assert [item["job_title"] for item in body1["items"]] == ["Third Role", "Second Role"]
+
+    second_summary = body1["items"][1]
+    assert second_summary["company"] == "Acme"
+    assert second_summary["answered"] == 2
+    assert second_summary["total_questions"] == 10
+
+    page2 = await client.get("/sessions?page=2&size=2")
+    assert page2.status_code == 200
+    body2 = page2.json()
+    assert len(body2["items"]) == 1
+    assert body2["items"][0]["job_title"] == "First Role"
 
 
 async def test_t15_report_after_answers(client, java_jd):

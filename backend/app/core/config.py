@@ -20,9 +20,13 @@ class Settings(BaseSettings):
 
     # --- Auth (SRS FR-01, SDD section 7) ---
     jwt_secret: str = DEV_SECRET
+    # Key rotation: first key signs, every key verifies. Falls back to [jwt_secret].
+    jwt_secrets: list[str] | None = None
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    session_max_days: int = 30  # absolute lifetime from the original login
+    refresh_reuse_grace_seconds: int = 30  # parallel tabs refreshing with the same token
     email_token_hours: int = 24
     require_email_verification: bool = True
     max_failed_logins: int = 5
@@ -60,12 +64,21 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    @property
+    def signing_keys(self) -> list[str]:
+        return list(self.jwt_secrets) if self.jwt_secrets else [self.jwt_secret]
+
+    @property
+    def allowed_origins(self) -> set[str]:
+        return {o.rstrip("/") for o in [*self.cors_origins, self.frontend_url]}
+
     @model_validator(mode="after")
     def _no_dev_secret_outside_local(self) -> "Settings":
-        if self.environment not in {"local", "test"} and self.jwt_secret == DEV_SECRET:
-            raise ValueError("JWT_SECRET must be set outside local development")
-        if len(self.jwt_secret) < 32:
-            raise ValueError("JWT_SECRET must be at least 32 characters")
+        keys = self.signing_keys
+        if self.environment not in {"local", "test"} and DEV_SECRET in keys:
+            raise ValueError("JWT_SECRET(S) must be set outside local development")
+        if any(len(k) < 32 for k in keys):
+            raise ValueError("Every JWT secret must be at least 32 characters")
         return self
 
 

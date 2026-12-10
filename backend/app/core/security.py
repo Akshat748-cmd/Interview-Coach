@@ -31,19 +31,41 @@ class TokenError(Exception):
     pass
 
 
+def key_id(key: str) -> str:
+    """Public, non-reversible id of a signing key (goes in the JWT "kid" header)."""
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+
+
 def _encode(claims: dict, expires: timedelta) -> str:
     s = get_settings()
+    key = s.signing_keys[0]
     now = datetime.now(UTC)
     payload = {**claims, "iat": now, "exp": now + expires, "jti": uuid.uuid4().hex}
-    return jwt.encode(payload, s.jwt_secret, algorithm=s.jwt_algorithm)
+    return jwt.encode(payload, key, algorithm=s.jwt_algorithm, headers={"kid": key_id(key)})
 
 
 def decode_token(token: str, expected_type: str) -> dict:
     s = get_settings()
     try:
-        payload = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm])
+        kid = jwt.get_unverified_header(token).get("kid")
     except jwt.PyJWTError as e:
         raise TokenError(str(e)) from e
+    keys = s.signing_keys
+    if kid is not None:
+        keys = [k for k in keys if key_id(k) == kid]
+        if not keys:
+            raise TokenError("unknown signing key")
+    last: Exception | None = None
+    for key in keys:  # tokens without "kid" (issued before rotation support) try every key
+        try:
+            payload = jwt.decode(token, key, algorithms=[s.jwt_algorithm])
+            break
+        except jwt.InvalidSignatureError as e:
+            last = e
+        except jwt.PyJWTError as e:
+            raise TokenError(str(e)) from e
+    else:
+        raise TokenError(str(last or "invalid token"))
     if payload.get("type") != expected_type:
         raise TokenError("wrong token type")
     return payload

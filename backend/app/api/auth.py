@@ -3,6 +3,7 @@ password reset, Turnstile bot protection, and OIDC SSO."""
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
@@ -80,30 +81,72 @@ def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-async def _issue_tokens(s: AsyncSession, user: User, response: Response, settings: Settings) -> TokenOut:
-    raw, digest = new_refresh_token()
-    s.add(
-        RefreshToken(
-            user_id=user.id,
-            token_hash=digest,
-            expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
-        )
-    )
+async def _issue_tokens(
+    s: AsyncSession,
+    user: User,
+    response: Response,
+    settings: Settings,
+    *,
+    family_id: str | None = None,
+    session_started_at: datetime | None = None,
+) -> TokenOut:
+    """Create a refresh token (new login, or the next one in an existing family) and set the cookie."""
+    tok, _ = await _new_refresh_token(s, user, response, settings, family_id, session_started_at)
     await s.commit()
+    return tok
+
+
+async def _new_refresh_token(
+    s: AsyncSession,
+    user: User,
+    response: Response,
+    settings: Settings,
+    family_id: str | None,
+    session_started_at: datetime | None,
+) -> tuple[TokenOut, RefreshToken]:
+    now = datetime.now(UTC)
+    started = as_utc(session_started_at) or now
+    # Never outlive the absolute session lifetime (SESSION_MAX_DAYS from the original login).
+    expires = min(
+        now + timedelta(days=settings.refresh_token_days), started + timedelta(days=settings.session_max_days)
+    )
+    raw, digest = new_refresh_token()
+    row = RefreshToken(user_id=user.id, token_hash=digest, session_started_at=started, expires_at=expires)
+    if family_id:
+        row.family_id = family_id
+    s.add(row)
+    await s.flush()
     response.set_cookie(
         COOKIE,
         raw,
-        max_age=settings.refresh_token_days * 86400,
+        max_age=max(0, int((expires - now).total_seconds())),
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
         path=_cookie_path(settings),
     )
-    return TokenOut(
+    tok = TokenOut(
         access_token=create_access_token(user.id, user.role),
         expires_in=settings.access_token_minutes * 60,
         user=user_out(user),
     )
+    return tok, row
+
+
+def require_trusted_origin(request: Request, settings: Settings = Depends(get_settings)) -> None:
+    """CSRF defence for cookie-authenticated endpoints (SameSite=Lax is the first layer)."""
+    origin = request.headers.get("origin")
+    if not origin:
+        referer = request.headers.get("referer")
+        if referer:
+            parts = urlsplit(referer)
+            origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else "invalid"
+    if origin is None:
+        if settings.environment in {"local", "test"}:
+            return  # curl, tests, server-to-server in development
+        raise AppError(403, "bad_origin", "Request origin is not allowed")
+    if origin.rstrip("/") not in settings.allowed_origins:
+        raise AppError(403, "bad_origin", "Request origin is not allowed")
 
 
 async def _by_email(s: AsyncSession, email: str) -> User | None:
@@ -383,7 +426,7 @@ async def login(
     return await _issue_tokens(s, user, response, settings)
 
 
-@router.post("/refresh", response_model=TokenOut)
+@router.post("/refresh", response_model=TokenOut, dependencies=[Depends(require_trusted_origin)])
 async def refresh(
     response: Response,
     refresh_token: str | None = Cookie(default=None),
@@ -402,12 +445,46 @@ async def refresh(
         raise expired
 
     now = datetime.now(UTC)
+
+    # Absolute lifetime: a session ends SESSION_MAX_DAYS after the original login, however active.
+    if now - as_utc(row.session_started_at) > timedelta(days=settings.session_max_days):
+        await _revoke_family(s, row.family_id, "session_expired", now)
+        await s.commit()
+        raise AppError(401, "session_expired", "Your session has ended. Please log in again.")
+
     if row.revoked_at is not None:
-        # A rotated token was replayed: treat as theft and end every session of this user.
+        in_grace = (
+            row.revoke_reason == "rotated"
+            and row.rotated_at is not None
+            and now - as_utc(row.rotated_at) <= timedelta(seconds=settings.refresh_reuse_grace_seconds)
+        )
+        if in_grace:
+            # Another tab refreshed with this token a moment ago. If the family is still alive
+            # (not logged out / reset), hand out the next token instead of treating it as theft.
+            current = (
+                (
+                    await s.execute(
+                        select(RefreshToken).where(
+                            RefreshToken.family_id == row.family_id, RefreshToken.revoked_at.is_(None)
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if not current:
+                raise expired
+            user = await _active_user(s, row.user_id)
+            if user is None:
+                raise expired
+            return await _rotate(s, current, user, response, settings, now)
+
+        # Replay outside the grace window (or of a token ended by logout/reset): treat as theft
+        # and end every session of this user.
         await s.execute(
             update(RefreshToken)
             .where(RefreshToken.user_id == row.user_id, RefreshToken.revoked_at.is_(None))
-            .values(revoked_at=now)
+            .values(revoked_at=now, revoke_reason="reuse_detected")
         )
         s.add(
             AuditLog(
@@ -416,17 +493,54 @@ async def refresh(
         )
         await s.commit()
         raise expired
+
     if as_utc(row.expires_at) <= now:
         raise expired
-
-    user = await s.get(User, row.user_id)
-    if user is None or user.status != "active" or user.deleted_at is not None:
+    user = await _active_user(s, row.user_id)
+    if user is None:
         raise expired
-    row.revoked_at = now
-    return await _issue_tokens(s, user, response, settings)
+    return await _rotate(s, [row], user, response, settings, now)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def _active_user(s: AsyncSession, user_id: str) -> User | None:
+    user = await s.get(User, user_id)
+    if user is None or user.status != "active" or user.deleted_at is not None:
+        return None
+    return user
+
+
+async def _rotate(
+    s: AsyncSession,
+    rows: list[RefreshToken],
+    user: User,
+    response: Response,
+    settings: Settings,
+    now: datetime,
+) -> TokenOut:
+    first = rows[0]
+    tok, new = await _new_refresh_token(
+        s, user, response, settings, first.family_id, first.session_started_at
+    )
+    for r in rows:
+        r.revoked_at = now
+        r.revoke_reason = "rotated"
+        r.rotated_at = now
+        r.replaced_by_id = new.id
+    await s.commit()
+    return tok
+
+
+async def _revoke_family(s: AsyncSession, family_id: str, reason: str, now: datetime) -> None:
+    await s.execute(
+        update(RefreshToken)
+        .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now, revoke_reason=reason)
+    )
+
+
+@router.post(
+    "/logout", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_trusted_origin)]
+)
 async def logout(
     response: Response,
     refresh_token: str | None = Cookie(default=None),
@@ -434,15 +548,15 @@ async def logout(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     if refresh_token:
-        await s.execute(
-            update(RefreshToken)
-            .where(
-                RefreshToken.token_hash == hash_refresh_token(refresh_token),
-                RefreshToken.revoked_at.is_(None),
+        row = (
+            await s.execute(
+                select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(refresh_token))
             )
-            .values(revoked_at=datetime.now(UTC))
-        )
-        await s.commit()
+        ).scalar_one_or_none()
+        if row is not None:
+            # End this login on every tab: the whole family, so a just-rotated token can't revive it.
+            await _revoke_family(s, row.family_id, "logout", datetime.now(UTC))
+            await s.commit()
     response.delete_cookie(COOKIE, path=_cookie_path(settings))
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
@@ -486,7 +600,7 @@ async def reset_password(body: ResetPasswordIn, s: AsyncSession = Depends(get_db
     await s.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=datetime.now(UTC))
+        .values(revoked_at=datetime.now(UTC), revoke_reason="password_reset")
     )
     s.add(AuditLog(actor_id=user.id, action="password_reset", entity="user", entity_id=user.id))
     await s.commit()

@@ -2,11 +2,16 @@
 
 from datetime import UTC, datetime, timedelta
 
+import jwt as pyjwt
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 
+from app.core.config import get_settings
+from app.core.security import create_access_token, decode_token, hash_refresh_token
 from app.db import base as db
-from app.db.models import Consent, Role, User
-from tests.conftest import PASSWORD, last_token, register_and_login
+from app.db.models import AuditLog, Consent, RefreshToken, Role, User
+from app.main import create_app
+from tests.conftest import BASE_URL, PASSWORD, last_token, register_and_login
 
 NEW = {
     "email": "priya@example.com",
@@ -151,7 +156,15 @@ async def test_refresh_rotates_and_detects_reuse(app):
     new = c.cookies.get("refresh_token")
     assert new and new != old
 
-    # replaying the old (rotated) token revokes the whole family
+    # Move past the 30s grace window, then replaying old revokes the whole family
+    async with db.sessionmaker()() as s:
+        await s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.token_hash == hash_refresh_token(old))
+            .values(rotated_at=datetime.now(UTC) - timedelta(seconds=35))
+        )
+        await s.commit()
+
     c.cookies.clear()
     c.cookies.set("refresh_token", old)
     assert (await c.post("/auth/refresh")).status_code == 401
@@ -159,6 +172,154 @@ async def test_refresh_rotates_and_detects_reuse(app):
     c.cookies.set("refresh_token", new)
     assert (await c.post("/auth/refresh")).status_code == 401
     await c.aclose()
+
+
+async def test_concurrent_refresh_within_grace_window_succeeds(app):
+    c = await register_and_login(app, "grace@example.com")
+    old = c.cookies.get("refresh_token")
+
+    r1 = await c.post("/auth/refresh")
+    assert r1.status_code == 200
+    tok1 = r1.cookies.get("refresh_token")
+    assert tok1 and tok1 != old
+
+    # Second concurrent request using the same `old` token within 30s grace window
+    c.cookies.clear()
+    c.cookies.set("refresh_token", old)
+    r2 = await c.post("/auth/refresh")
+    assert r2.status_code == 200
+    assert r2.json()["access_token"]
+    tok2 = r2.cookies.get("refresh_token")
+    assert tok2
+
+    # Exactly one active token remains in the family and it works
+    async with db.sessionmaker()() as s:
+        active = (
+            (await s.execute(select(RefreshToken).where(RefreshToken.revoked_at.is_(None)))).scalars().all()
+        )
+        assert len(active) == 1
+
+    c.cookies.clear()
+    c.cookies.set("refresh_token", tok2)
+    r3 = await c.post("/auth/refresh")
+    assert r3.status_code == 200
+    await c.aclose()
+
+
+async def test_logout_revoked_token_never_accepted_even_within_grace(app):
+    c = await register_and_login(app, "outgrace@example.com")
+    old = c.cookies.get("refresh_token")
+    r1 = await c.post("/auth/refresh")
+    assert r1.status_code == 200
+
+    # Logout revokes the current token
+    assert (await c.post("/auth/logout")).status_code == 204
+
+    # Replaying the rotated token right away must still fail because family is dead
+    c.cookies.clear()
+    c.cookies.set("refresh_token", old)
+    assert (await c.post("/auth/refresh")).status_code == 401
+    await c.aclose()
+
+
+async def test_refresh_replay_after_grace_window_logs_reuse(app):
+    c = await register_and_login(app, "aftergrace@example.com")
+    old = c.cookies.get("refresh_token")
+    await c.post("/auth/refresh")
+
+    async with db.sessionmaker()() as s:
+        await s.execute(
+            update(RefreshToken)
+            .where(RefreshToken.token_hash == hash_refresh_token(old))
+            .values(rotated_at=datetime.now(UTC) - timedelta(seconds=31))
+        )
+        await s.commit()
+
+    c.cookies.clear()
+    c.cookies.set("refresh_token", old)
+    assert (await c.post("/auth/refresh")).status_code == 401
+
+    async with db.sessionmaker()() as s:
+        actions = set((await s.execute(select(AuditLog.action))).scalars())
+        assert "refresh_reuse_detected" in actions
+    await c.aclose()
+
+
+async def test_absolute_session_lifetime_expires(app):
+    c = await register_and_login(app, "maxlife@example.com")
+    # Simulate original login 31 days ago (beyond default SESSION_MAX_DAYS=30)
+    async with db.sessionmaker()() as s:
+        await s.execute(
+            update(RefreshToken).values(session_started_at=datetime.now(UTC) - timedelta(days=31))
+        )
+        await s.commit()
+
+    r = await c.post("/auth/refresh")
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "session_expired"
+    await c.aclose()
+
+
+async def test_csrf_origin_check_on_refresh_and_logout(app, monkeypatch):
+    c = await register_and_login(app, "csrf@example.com")
+
+    # Foreign Origin rejected in any environment
+    bad_orig = await c.post("/auth/refresh", headers={"Origin": "https://evil.example"})
+    assert bad_orig.status_code == 403
+    assert bad_orig.json()["error"]["code"] == "bad_origin"
+
+    # Foreign Referer when Origin absent rejected
+    bad_ref = await c.post("/auth/logout", headers={"Referer": "https://evil.example/page"})
+    assert bad_ref.status_code == 403
+    assert bad_ref.json()["error"]["code"] == "bad_origin"
+
+    # Allowed Origin succeeds
+    ok_orig = await c.post("/auth/refresh", headers={"Origin": "http://localhost:5173"})
+    assert ok_orig.status_code == 200
+
+    # Allowed Referer when Origin absent succeeds
+    ok_ref = await c.post("/auth/refresh", headers={"Referer": "http://localhost:5173/app"})
+    assert ok_ref.status_code == 200
+
+    # Missing Origin & Referer rejected in production
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("JWT_SECRET", "prod-secret-at-least-32-characters-long")
+    get_settings.cache_clear()
+    prod_app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=prod_app), base_url=BASE_URL) as pc:
+        pc.cookies.update(c.cookies)
+        missing = await pc.post("/auth/refresh")
+        assert missing.status_code == 403
+        assert missing.json()["error"]["code"] == "bad_origin"
+
+        allowed = await pc.post("/auth/refresh", headers={"Origin": "http://localhost:5173"})
+        assert allowed.status_code == 200
+    await c.aclose()
+
+
+async def test_jwt_key_rotation_kid_and_previous_key_verifies(monkeypatch):
+    old_key = "old-jwt-secret-key-at-least-32-chars"
+    new_key = "new-jwt-secret-key-at-least-32-chars"
+
+    monkeypatch.setenv("JWT_SECRETS", f'["{old_key}"]')
+    get_settings.cache_clear()
+    old_token = create_access_token("user-123", "candidate")
+    old_header = pyjwt.get_unverified_header(old_token)
+    assert old_header.get("kid")
+
+    # Rotate: new_key is first (signs new tokens), old_key remains in list (still verifies)
+    monkeypatch.setenv("JWT_SECRETS", f'["{new_key}", "{old_key}"]')
+    get_settings.cache_clear()
+
+    decoded_old = decode_token(old_token, "access")
+    assert decoded_old["sub"] == "user-123"
+
+    new_token = create_access_token("user-123", "candidate")
+    new_header = pyjwt.get_unverified_header(new_token)
+    assert new_header.get("kid") != old_header.get("kid")
+    # Verify new_token was signed with new_key specifically
+    assert pyjwt.decode(new_token, new_key, algorithms=["HS256"])["sub"] == "user-123"
+    get_settings.cache_clear()
 
 
 async def test_logout_revokes_refresh_token(app):

@@ -95,8 +95,18 @@ class RefreshToken(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # Every token issued from one login shares a family; rotation keeps the family.
+    family_id: Mapped[str] = mapped_column(String(32), index=True, default=_id)
+    # Original login time, copied through rotations (absolute session lifetime).
+    session_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # rotated | logout | password_reset | reuse_detected | session_expired
+    revoke_reason: Mapped[str | None] = mapped_column(String(20))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    replaced_by_id: Mapped[str | None] = mapped_column(
+        ForeignKey("refresh_tokens.id", ondelete="SET NULL", use_alter=True, name="fk_refresh_replaced_by")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

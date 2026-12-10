@@ -1,10 +1,3 @@
-import {
-  getCachedSessions,
-  mergeServerSessions,
-  setSessionCacheUser,
-  updateCachedSessionFromReport,
-  upsertCachedSession,
-} from "./sessionCache";
 import type {
   Answer,
   ExtractedJD,
@@ -59,17 +52,45 @@ async function parseError(res: Response): Promise<ApiError> {
 
 let refreshing: Promise<boolean> | null = null;
 
-export async function refreshSession(): Promise<TokenResponse | null> {
+/* Cross-tab coordination.
+   - Web Locks: only one tab calls /auth/refresh at a time. The refresh cookie is shared by all
+     tabs, so the next tab in line already sends the newly rotated token and never trips the
+     server's reuse detection. (The server also allows a short grace window for browsers
+     without Web Locks.)
+   - BroadcastChannel: logging out in one tab logs out every tab. */
+const REFRESH_LOCK = "ic-auth-refresh";
+const channel: BroadcastChannel | null =
+  typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("ic-auth") : null;
+let onRemoteLogout: (() => void) | null = null;
+
+channel?.addEventListener("message", (e: MessageEvent) => {
+  if (e.data?.type === "logout") {
+    setAccessToken(null);
+    onRemoteLogout?.();
+  }
+});
+
+export function onLogoutInAnotherTab(fn: () => void) {
+  onRemoteLogout = fn;
+}
+
+async function callRefresh(): Promise<TokenResponse | null> {
   const res = await fetch(`${BASE}/auth/refresh`, { method: "POST", credentials: "include" });
   if (!res.ok) {
     setAccessToken(null);
-    setSessionCacheUser(null);
     return null;
   }
   const data = (await res.json()) as TokenResponse;
   setAccessToken(data.access_token);
-  setSessionCacheUser(data.user?.id ?? null);
   return data;
+}
+
+export async function refreshSession(): Promise<TokenResponse | null> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (locks?.request) {
+    return locks.request(REFRESH_LOCK, () => callRefresh());
+  }
+  return callRefresh();
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
@@ -122,7 +143,6 @@ export const auth = {
   async login(email: string, password: string) {
     const data = await request<TokenResponse>("/auth/login", json({ email, password }));
     setAccessToken(data.access_token);
-    setSessionCacheUser(data.user?.id ?? null);
     return data;
   },
 
@@ -131,7 +151,7 @@ export const auth = {
       await request("/auth/logout", { method: "POST" });
     } finally {
       setAccessToken(null);
-      setSessionCacheUser(null);
+      channel?.postMessage({ type: "logout" });
     }
   },
 
@@ -161,40 +181,12 @@ export const api = {
     return request<ExtractedJD>("/jobs/extract", { method: "POST", body: form });
   },
 
-  async listSessions(page = 1, size = 10): Promise<SessionPage> {
-    try {
-      const data = await request<SessionPage>(`/sessions?page=${page}&size=${size}`);
-      mergeServerSessions(data.items);
-      return data;
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
-        const all = getCachedSessions();
-        const start = Math.max(0, (page - 1) * size);
-        return {
-          items: all.slice(start, start + size),
-          page,
-          size,
-          total: all.length,
-        };
-      }
-      throw err;
-    }
-  },
+  listSessions: (page = 1, size = 10) => request<SessionPage>(`/sessions?page=${page}&size=${size}`),
 
-  async createSession(jd_text: string, title?: string, company?: string): Promise<Session> {
-    const session = await request<Session>(
-      "/sessions",
-      json({ jd_text, title: title || null, company: company || null }),
-    );
-    upsertCachedSession(session);
-    return session;
-  },
+  createSession: (jd_text: string, title?: string, company?: string) =>
+    request<Session>("/sessions", json({ jd_text, title: title || null, company: company || null })),
 
-  async getSession(sessionId: string): Promise<Session> {
-    const session = await request<Session>(`/sessions/${sessionId}`);
-    upsertCachedSession(session);
-    return session;
-  },
+  getSession: (sessionId: string) => request<Session>(`/sessions/${sessionId}`),
 
   getSessionAnswers: (sessionId: string) => request<Answer[]>(`/sessions/${sessionId}/answers`),
 
@@ -229,9 +221,5 @@ export const api = {
     }
   },
 
-  async getReport(sessionId: string): Promise<Report> {
-    const report = await request<Report>(`/sessions/${sessionId}/report`);
-    updateCachedSessionFromReport(report);
-    return report;
-  },
+  getReport: (sessionId: string) => request<Report>(`/sessions/${sessionId}/report`),
 };
