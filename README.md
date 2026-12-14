@@ -126,11 +126,12 @@ Each integration is completely free/open-source and controlled by environment va
 | **Cloudflare Turnstile** | Bot protection on `/auth/register` and `/auth/forgot-password` | `TURNSTILE_SECRET_KEY` (backend), `VITE_TURNSTILE_SITE_KEY` (frontend) | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) — create a widget and copy the Site Key + Secret Key |
 | **Redis Rate Limiter** | Fixed-window throttling on login, register, forgot-password, sessions, answers (fails open if Redis is down) | `REDIS_URL` | Included in `docker-compose.yml` (`redis://redis:6379/0`) or local Redis (`redis://localhost:6379/0`) |
 | **JD File Extraction** | Extract text from PDF (`pypdf`), DOCX (`python-docx`), and UTF-8 TXT via `POST /api/v1/jobs/extract` | None (always enabled, 5 MB limit, magic-byte checked) | Built-in open-source libraries |
+| **OpenAI LLM & STT** | JD parsing, question generation, answer evaluation, and audio transcription (`AI_PROVIDER=openai`; defaults to `mock` for offline/CI runs) | `AI_PROVIDER`, `AI_API_KEY`, `OPENAI_MODEL`, `OPENAI_STT_MODEL`, `OPENAI_BASE_URL` | [OpenAI Platform](https://platform.openai.com/api-keys) — create an API key and set `AI_PROVIDER=openai` (supports OpenAI-compatible endpoints via `OPENAI_BASE_URL`) |
 
 ## Next (Sprint 1 remainder and Sprint 2)
 
 1. FR-01: mobile OTP (MSG91 / Twilio) and Google sign-in; Redis rate limits on auth endpoints.
 2. FR-02: PDF/DOCX JD upload, parsed-skills review and edit screen.
-3. Real AI provider behind `app/ai/client.py` after ADR-005 (STT Hinglish benchmark).
+3. Complete ADR-005 Hinglish STT benchmark to validate/tune the `OpenAIAI` provider (`AI_PROVIDER=openai`, `AI_API_KEY`, `OPENAI_MODEL`, `OPENAI_STT_MODEL`, `OPENAI_BASE_URL`) wired in `app/ai/client.py`.
 4. S3 signed-URL uploads and a Celery worker in place of BackgroundTasks.
 5. SES email provider for staging and production.

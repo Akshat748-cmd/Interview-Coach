@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import Protocol
 
+from app.ai.openai_client import OpenAIAI
 from app.core.config import get_settings
 from app.schemas import (
     GeneratedQuestion,
@@ -348,12 +349,22 @@ class MockAI:
 
 
 def get_ai() -> AIClient:
-    provider = get_settings().ai_provider
+    settings = get_settings()
+    provider = settings.ai_provider
     if provider == "mock":
         return MockAI()
+    if provider == "openai":
+        if not settings.ai_api_key or not settings.ai_api_key.strip():
+            raise ValueError("AI_API_KEY is required when AI_PROVIDER=openai.")
+        return OpenAIAI(
+            api_key=settings.ai_api_key,
+            model=settings.openai_model,
+            stt_model=settings.openai_stt_model,
+            base_url=settings.openai_base_url,
+        )
     raise NotImplementedError(
-        f"AI provider '{provider}' is not wired yet. Implement AIClient in app/services/ai_client.py."
+        f"AI provider '{provider}' is not wired yet. Implement AIClient in app/ai/client.py."
     )
 
 
-__all__ = ["AIClient", "GeneratedQuestion", "MockAI", "RubricPoint", "get_ai"]
+__all__ = ["AIClient", "GeneratedQuestion", "MockAI", "OpenAIAI", "RubricPoint", "get_ai"]

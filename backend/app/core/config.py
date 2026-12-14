@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # --- AI (SDD section 5). "mock" for local dev and tests. ---
     ai_provider: str = "mock"
     ai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    openai_stt_model: str = "gpt-4o-mini-transcribe"
 
     # --- Interview rules (SRS FR-02 .. FR-05) ---
     min_jd_words: int = 20
